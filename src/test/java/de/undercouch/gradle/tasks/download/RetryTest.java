@@ -493,4 +493,49 @@ public class RetryTest extends TestBaseWithMockServer {
         assertThat(recordedWarn).isEmpty();
         assertThat(recordedDebug).isEmpty();
     }
+
+    /**
+     * Test if the download task does not retry on 404
+     * @throws Exception if anything else goes wrong
+     */
+    @Test
+    public void retryOn404() throws Exception {
+        Project project = makeProject();
+
+        // spy on the logger and record all messages
+        List<String> recordedWarn = new ArrayList<>();
+        List<String> recordedDebug = new ArrayList<>();
+        Logger realLogger = project.getLogger();
+        Logger logger = spy(realLogger);
+        doAnswer(msg -> {
+            recordedWarn.add(msg.getArgument(0));
+            realLogger.info(msg.getArgument(0));
+            return null;
+        }).when(logger).warn(anyString());
+        doAnswer(msg -> {
+            recordedDebug.add(msg.getArgument(0));
+            realLogger.debug(msg.getArgument(0));
+            return null;
+        }).when(logger).debug(anyString(), (Throwable)any());
+        Download t = makeTask(project);
+
+        // replace logger in DownloadAction
+        Field actionField = Download.class.getDeclaredField("action");
+        actionField.setAccessible(true);
+        DownloadAction action = (DownloadAction)actionField.get(t);
+        Field loggerField = DownloadAction.class.getDeclaredField("logger");
+        loggerField.setAccessible(true);
+        loggerField.set(action, logger);
+
+        t.retries(1);
+        t.src("https://github.com/404"); // try to connect and download a file that doesn't exist
+        File dst = newTempFile();
+        t.dest(dst);
+        
+        assertThat(dst).isEmpty();
+
+        // request should not have been retried
+        assertThat(recordedWarn).isEmpty();
+        assertThat(recordedDebug).isEmpty();
+    }
 }
